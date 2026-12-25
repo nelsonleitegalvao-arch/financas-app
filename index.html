@@ -1,0 +1,37 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self'; manifest-src 'self'; worker-src 'self'; connect-src 'self' https://script.google.com https://script.googleusercontent.com; base-uri 'none'; form-action 'none'">
+<meta name="referrer" content="no-referrer">
+<meta name="robots" content="noindex, nofollow">
+<meta name="theme-color" content="#0f6b63">
+<title>Finanças 27</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icone-192.png">
+<link rel="apple-touch-icon" href="icone-192.png">
+<link rel="stylesheet" href="estilo.css">
+</head>
+<body>
+<header><div class="topo"><button id="ant" aria-label="Mês anterior">‹</button><b id="mes"></b><button id="prox" aria-label="Próximo mês">›</button></div></header>
+<main>
+<div id="est" role="status"></div>
+<section id="inicio" class="on"></section>
+<section id="gastos"></section>
+<section id="contas"></section>
+<section id="saldo"></section>
+</main>
+<nav id="nav">
+<button data-p="inicio" class="on"><svg viewBox="0 0 24 24"><path d="M4 11l8-7 8 7v9h-5v-6H9v6H4z"/></svg>Mês</button>
+<button data-p="gastos"><svg viewBox="0 0 24 24"><path d="M6 3h12v18l-3-2-3 2-3-2-3 2zM9 8h6M9 12h6"/></svg>Extrato</button>
+<button class="mais" id="lancar"><i>+</i>Lançar</button>
+<button data-p="contas"><svg viewBox="0 0 24 24"><rect x="4" y="5" width="16" height="15" rx="2"/><path d="M4 10h16M8 3v4M16 3v4M9 15l2 2 4-4"/></svg>Contas</button>
+<button data-p="saldo"><svg viewBox="0 0 24 24"><path d="M4 19V9M10 19V5M16 19v-7M21 19H3"/></svg>Saldo</button>
+</nav>
+<div id="folha" role="dialog" aria-label="Lançar"><div></div></div>
+<div id="msg" role="status"><span></span><button></button></div>
+<div id="tranca" class="on"><div></div></div>
+<script src="app.js"></script>
+</body>
+</html>
