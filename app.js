@@ -1,6 +1,6 @@
 'use strict';
 // Finanças 27 – app. Aqui não há dado nem chave: a chave chega pelo código de conexão e fica
-// criptografada com o PIN neste celular. Quem calcula e grava é sempre o script da planilha.
+// criptografada neste celular com a digital (ou com um PIN, onde não há digital). Quem calcula e grava é sempre o script da planilha.
 {
 const $ = i => document.getElementById(i), esc = s => String(s ?? '').replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';');
 const dois = n => String(n).padStart(2, '0');
@@ -12,26 +12,62 @@ const isoDe = d => d.getFullYear() + '-' + dois(d.getMonth() + 1) + '-' + dois(d
 const num = s => { s = String(s).replace(/R\$|\s/g, ''); if (s.includes(',')) s = s.replace(/\./g, '').replace(',', '.'); else if (/^\d{1,3}(\.\d{3})+$/.test(s)) s = s.replace(/\./g, ''); const v = Number(s); return isFinite(v) ? Math.round(v * 100) / 100 : 0; };
 const br = v => Number(v).toFixed(2).replace('.', ',');
 
-// ---------- cofre: chave e últimos números, criptografados com o PIN ----------
+// ---------- cofre: chave e últimos números, criptografados ----------
+const APP = 'Finanças 27', sorte = n => crypto.getRandomValues(new Uint8Array(n));
 const LS = localStorage, b64 = a => btoa(String.fromCharCode(...new Uint8Array(a))), un64 = s => Uint8Array.from(atob(s), c => c.charCodeAt(0));
 let K = null, con = null, D = null, fila = [];
 async function chaveDoPin(pin, sal) {
   const m = await crypto.subtle.importKey('raw', new TextEncoder().encode(pin), 'PBKDF2', false, ['deriveKey']);
   return crypto.subtle.deriveKey({ name: 'PBKDF2', hash: 'SHA-256', salt: sal, iterations: 600000 }, m, { name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt']);
 }
-async function guardar(nome, obj) {
-  if (!K) return;
-  const iv = crypto.getRandomValues(new Uint8Array(12)), t = new TextEncoder().encode(JSON.stringify(obj));
-  const c = new Uint8Array(await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, K, t));
+async function cifrar(obj, k) {
+  const iv = sorte(12), c = new Uint8Array(await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, k, new TextEncoder().encode(JSON.stringify(obj))));
   let s = ''; for (let i = 0; i < c.length; i += 8192) s += String.fromCharCode(...c.subarray(i, i + 8192));
-  LS.setItem(nome, b64(iv) + '.' + btoa(s));
+  return b64(iv) + '.' + btoa(s);
 }
+// Se a chave do cofre mudou no meio, criptografa de novo com a chave atual.
+async function guardar(nome, obj) { for (let k; (k = K);) { const v = await cifrar(obj, k); if (K === k) return LS.setItem(nome, v); } }
 async function ler(nome, k = K) {
   const v = LS.getItem(nome); if (!v) return null;
   const [iv, c] = v.split('.');
   return JSON.parse(new TextDecoder().decode(await crypto.subtle.decrypt({ name: 'AES-GCM', iv: un64(iv) }, k, un64(c))));
 }
-function esquecer() { ['fin_sal', 'fin_con', 'fin_dados', 'fin_fila', 'fin_erros'].forEach(k => LS.removeItem(k)); K = con = D = null; fila = []; }
+function esquecer() { soltarDigital(digGuardada()); ['fin_sal', 'fin_dig', 'fin_con', 'fin_dados', 'fin_fila', 'fin_erros', 'fin_depois'].forEach(k => LS.removeItem(k)); K = con = D = null; fila = []; }
+// ---------- digital: a chave do cofre sai do próprio celular, só depois da digital (ou do bloqueio de tela) ----------
+async function temDigital() { try { return !!(window.PublicKeyCredential && await PublicKeyCredential.isUserVerifyingPlatformAuthenticatorAvailable()); } catch { return false; } }
+const semDigital = () => Object.assign(new Error('Este aparelho não libera a digital para o app.'), { sem: true });
+const erroDigital = e => e.name === 'NotAllowedError' ? 'A digital não foi confirmada. Toque para tentar de novo.' : e.sem || e.rede || e.cod ? e.message : 'Não consegui usar a digital. Tente de novo.';
+async function criarDigital() {
+  const sal = sorte(32), c = await navigator.credentials.create({ publicKey: { challenge: sorte(32), rp: { id: location.hostname, name: APP }, user: { id: sorte(16), name: APP, displayName: APP }, pubKeyCredParams: [{ type: 'public-key', alg: -7 }, { type: 'public-key', alg: -257 }], timeout: 60000,
+    authenticatorSelection: { authenticatorAttachment: 'platform', residentKey: 'required', userVerification: 'required' }, extensions: { prf: { eval: { first: sal } } } } });
+  const d = { id: b64(c.rawId), sal: b64(sal) }, p = c.getClientExtensionResults().prf;
+  if (!p || !(p.enabled || p.results)) { soltarDigital(d); throw semDigital(); }
+  return d;
+}
+let abDig = null;
+async function lerDigital(d) {
+  if (abDig) abDig.abort(); const ab = abDig = new AbortController();
+  const c = await navigator.credentials.get({ signal: ab.signal, publicKey: { challenge: sorte(32), rpId: location.hostname, timeout: 60000, userVerification: 'required', allowCredentials: [{ type: 'public-key', id: un64(d.id), transports: ['internal'] }], extensions: { prf: { eval: { first: un64(d.sal) } } } } });
+  const p = c.getClientExtensionResults().prf; if (!p || !p.results || !p.results.first) throw semDigital();
+  const m = await crypto.subtle.importKey('raw', p.results.first, 'HKDF', false, ['deriveKey']);
+  return crypto.subtle.deriveKey({ name: 'HKDF', hash: 'SHA-256', salt: un64(d.sal), info: new TextEncoder().encode('fin-cofre') }, m, { name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt']);
+}
+const digGuardada = () => { try { return JSON.parse(LS.getItem('fin_dig')); } catch { return null; } };
+// Avisa o gerenciador de senhas do celular que esta chave não serve mais.
+function soltarDigital(d) { try { if (d && PublicKeyCredential.signalUnknownCredential) PublicKeyCredential.signalUnknownCredential({ rpId: location.hostname, credentialId: b64(un64(d.id)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '') }).catch(() => { }); } catch { } }
+// Troca a chave do cofre: prepara tudo antes e grava de uma vez. Lançamentos à espera de envio vão junto.
+async function trocarCofre(k, c, marca) {
+  const velha = digGuardada(), foto = () => JSON.stringify([fila, D]); let f, v;
+  do { f = foto(); v = { fin_con: await cifrar(c, k), fin_fila: await cifrar(fila, k), ...(D ? { fin_dados: await cifrar(D, k) } : {}), ...marca }; } while (f !== foto());
+  ['fin_sal', 'fin_dig', 'fin_erros', 'fin_dados'].forEach(n => LS.removeItem(n)); Object.keys(v).forEach(n => LS.setItem(n, v[n]));
+  K = k; con = c; if (velha) soltarDigital(velha);
+}
+// Primeira conexão: só guarda o acesso depois que a planilha respondeu.
+async function ligar(k, c, marca, trocar) {
+  let ini = null; if (!trocar) { con = c; ini = await api('appInicio', []); receber(ini); }
+  await trocarCofre(k, c, marca); if (ini) api('appPareado', []).catch(() => { });
+  entrar();
+}
 
 function tranca(h) { $('tranca').firstChild.innerHTML = '<img src="icone-192.png" alt="">' + h; $('tranca').classList.add('on'); const i = $('tranca').querySelector('input'); if (i) i.focus(); }
 const erroT = t => { const e = $('er'); if (e) e.textContent = t; };
@@ -40,9 +76,31 @@ function telaConectar() {
   $('ok1').onclick = () => {
     let u, k; try { [u, k] = atob($('cod').value.trim().replace(/-/g, '+').replace(/_/g, '/')).split('|'); } catch { }
     if (!/^https:\/\/script\.google\.com\/macros\/s\/[\w-]+\/exec$/.test(u || '') || !/^[0-9a-f]{64}$/.test(k || '')) return erroT('Esse código não está completo. Copie a célula B1 inteira.');
-    telaCriarPin({ u, k });
+    temDigital().then(t => t ? telaNovaDigital({ u, k }) : telaCriarPin({ u, k }));
   };
 }
+const telaAbrir = () => digGuardada() ? telaDigital() : telaPin();
+function telaNovaDigital(c, nao) {
+  let d = null, k = null;
+  tranca(`<h1>Abrir com a digital</h1><p>O celular vai pedir a digital duas vezes: uma para criar o acesso e outra para conferir.</p><button id="dg">Usar a digital</button><div class="er" id="er" role="alert"></div><button class="lv" id="nao">${nao ? 'Agora não' : 'Usar um PIN'}</button>`);
+  const b = $('dg'); $('nao').onclick = nao || (() => telaCriarPin(c));
+  b.onclick = async () => {
+    b.disabled = true; erroT('');
+    try { d = d || await criarDigital(); k = k || await lerDigital(d); if ($('dg') !== b) return; if (!nao) erroT('Conectando… a primeira vez demora um pouco.'); await ligar(k, c, { fin_dig: JSON.stringify(d) }, !!nao); if (nao) aviso('Pronto: agora o app abre com a digital.'); }
+    catch (e) { if ($('dg') !== b || e.name === 'AbortError') return; b.disabled = false; if (e.sem) { soltarDigital(d); d = null; } erroT(erroDigital(e) + (e.sem ? (nao ? ' Continue com o PIN.' : ' Use um PIN.') : '')); }
+  };
+}
+async function abrirCofre(k) { con = await ler('fin_con', k); K = k; fila = (await ler('fin_fila').catch(() => null)) || []; D = await ler('fin_dados').catch(() => null); }
+function telaDigital() {
+  tranca(`<h1>Finanças 27</h1><p>Use a digital para abrir.</p><button id="dg">Abrir com a digital</button><div class="er" id="er" role="alert"></div><button class="lv" id="esq">Não consigo abrir</button>`);
+  const b = $('dg'), vai = async so => {
+    b.disabled = true; erroT('');
+    try { const k = await lerDigital(digGuardada()); if ($('dg') !== b) return; await abrirCofre(k); entrar(); }
+    catch (e) { if ($('dg') !== b) return; b.disabled = false; if (!so) erroT(erroDigital(e)); }
+  };
+  b.onclick = () => vai(); esqueceu(); vai(true);
+}
+function esqueceu() { $('esq').onclick = () => { if ($('esq').dataset.c) { esquecer(); telaConectar(); } else { $('esq').dataset.c = 1; $('esq').textContent = 'Toque de novo para apagar a conexão e usar um código novo. Lançamentos ainda não enviados se perdem.'; } }; }
 function telaCriarPin(c, trocar) {
   tranca(`<h1>Crie um PIN de 6 números</h1><p>Ele será pedido sempre que o app abrir.</p><input id="p1" class="pin" type="password" inputmode="numeric" maxlength="6" autocomplete="off" aria-label="PIN"><p style="margin:14px 0 8px">Repita o PIN</p><input id="p2" class="pin" type="password" inputmode="numeric" maxlength="6" autocomplete="off" aria-label="Repita o PIN"><button id="ok2">${trocar ? 'Trocar o PIN' : 'Conectar'}</button><div class="er" id="er" role="alert"></div>`);
   $('ok2').onclick = async () => {
@@ -51,13 +109,7 @@ function telaCriarPin(c, trocar) {
     if (p !== $('p2').value) return erroT('Os dois PINs não são iguais.');
     $('ok2').disabled = true; erroT(trocar ? '' : 'Conectando… a primeira vez demora um pouco.');
     try {
-      con = c; let ini = null; if (!trocar) ini = await api('appInicio', []);
-      const sal = crypto.getRandomValues(new Uint8Array(16)); K = await chaveDoPin(p, sal);
-      LS.setItem('fin_sal', b64(sal)); LS.setItem('fin_erros', '0');
-      await guardar('fin_con', c);
-      if (ini) { api('appPareado', []).catch(() => { }); receber(ini); }
-      await guardar('fin_fila', fila); if (D) await guardar('fin_dados', D);
-      entrar();
+      const sal = sorte(16); await ligar(await chaveDoPin(p, sal), c, { fin_sal: b64(sal), fin_erros: '0', ...(trocar ? { fin_depois: '1' } : {}) }, trocar);
     } catch (e) { $('ok2').disabled = false; erroT(e.message); }
   };
 }
@@ -67,9 +119,8 @@ function telaPin() {
     const p = $('p1').value; if (p.length < 6) return;
     $('p1').disabled = true;
     try {
-      const k = await chaveDoPin(p, un64(LS.getItem('fin_sal'))); con = await ler('fin_con', k); K = k;
-      LS.setItem('fin_erros', '0');
-      fila = (await ler('fin_fila').catch(() => null)) || []; D = await ler('fin_dados').catch(() => null);
+      await abrirCofre(await chaveDoPin(p, un64(LS.getItem('fin_sal')))); LS.setItem('fin_erros', '0');
+      if (!LS.getItem('fin_depois') && await temDigital()) return telaNovaDigital(con, () => { LS.setItem('fin_depois', '1'); entrar(); });
       entrar();
     } catch {
       const n = Number(LS.getItem('fin_erros') || 0) + 1; LS.setItem('fin_erros', n);
@@ -77,14 +128,14 @@ function telaPin() {
       $('p1').disabled = false; $('p1').value = ''; $('p1').focus(); erroT('PIN errado.' + (n >= 5 ? ` Restam ${10 - n} tentativas.` : ''));
     }
   };
-  $('esq').onclick = () => { if ($('esq').dataset.c) { esquecer(); telaConectar(); } else { $('esq').dataset.c = 1; $('esq').textContent = 'Toque de novo para apagar a conexão e usar um código novo. Lançamentos ainda não enviados se perdem.'; } };
+  esqueceu();
 }
 function entrar() { $('tranca').classList.remove('on'); $('tranca').firstChild.innerHTML = ''; if (D && mes === null) mes = D.atual; tela(); enviarFila(); if (!D || Date.now() - D.t > 5000) atualizar(); }
 let saiu = 0;
 document.addEventListener('visibilitychange', () => {
   if (document.hidden) { saiu = Date.now(); return; }
   if (!K) return;
-  if (Date.now() - saiu > 5 * 60000) { K = con = D = null; fila = []; $('folha').classList.remove('on'); $('msg').classList.remove('on'); document.querySelectorAll('main section').forEach(s => s.innerHTML = ''); telaPin(); }
+  if (Date.now() - saiu > 5 * 60000) { K = con = D = null; fila = []; $('folha').classList.remove('on'); $('msg').classList.remove('on'); document.querySelectorAll('main section').forEach(s => s.innerHTML = ''); telaAbrir(); }
   else { enviarFila(); if (D && Date.now() - D.t > 120000) atualizar(); }
 });
 addEventListener('online', () => { if (K) enviarFila(); });
@@ -171,6 +222,7 @@ function tela() {
     $('inicio').innerHTML = (mg ? `<div class="c"><div class="s">${falta < 0 ? 'Passou da meta de gasto' : 'Ainda posso gastar'}</div><div class="gr ${falta < 0 ? 'neg' : ''}">${R0(Math.abs(falta))}</div>${barra(mg.r, mg.p)}<div class="s" style="margin-top:6px">Gastei ${R0(mg.r)} da meta de ${R0(mg.p)}${mes === D.atual && falta > 0 ? ` · dá ${R0(falta / dias)} por dia` : ''}</div></div>` : '') +
       (ab.length ? `<button class="c it" data-ir="contas" style="border:0;background:#fff;padding:14px"><div><b>${ab.length} conta${ab.length > 1 ? 's' : ''} a pagar</b><div class="s">${ab.slice(0, 3).map(c => esc(c.desc)).join(', ')}</div></div><span>${R0(ab.reduce((s, c) => s + c.valor, 0))} ›</span></button>` : '') +
       (D.pend.length ? `<button class="c it" data-ir="gastos" style="border:0;background:#fff;padding:14px"><div><b>${D.pend.length} compra${D.pend.length > 1 ? 's' : ''} do banco para confirmar</b></div><span>›</span></button>` : '') +
+      cartaoInv(g) +
       `<div class="c"><h2>Onde estou gastando</h2>${g.lista.filter(x => !FORA.includes(x.n)).map(x => `<button class="cat" data-gr="${esc(x.n)}" aria-expanded="${aberto === x.n}"><div class="l"><b>${esc(x.n)}</b>${resto(x.p, x.r)}</div>${barra(x.r, x.p)}</button>` + (aberto === x.n ? subs(x) : '')).join('')}</div>`;
     const lin = (n, rot, k = 'r') => { const x = item(g, n); return x ? `<div class="l" style="padding:9px 0"><span>${rot}<div class="s">previsto ${R0(x.p)}</div></span><span class="${x[k] < 0 ? 'neg' : ''}"><b>${R0(x[k])}</b></span></div>` : ''; };
     const s = item(g, 'Saldo'), iv = item(g, 'Saldo investido');
@@ -178,13 +230,21 @@ function tela() {
       `<div class="c">${lin('Entrada', 'Entrou')}${lin('Saída', 'Saiu')}${lin('Reposição', 'Reposição recebida')}${lin('Aporte do mês', 'Aporte do mês')}</div>` +
       `<div class="c"><div class="s">Total investido</div><div style="font-size:26px;font-weight:700">${R0(iv ? iv.r : 0)}</div></div>`;
   }
-  $('saldo').innerHTML += '<div class="c"><h2>Este celular</h2><div class="ac"><button data-x="pin">Trocar o PIN</button><button class="pr" data-x="sair">Desconectar</button></div></div>';
+  $('saldo').innerHTML += '<div class="c"><h2>Este celular</h2><div class="ac">' + (podeDig && !digGuardada() ? '<button data-x="dig">Usar a digital</button>' : '') + '<button data-x="pin">' + (digGuardada() ? 'Usar PIN no lugar da digital' : 'Trocar o PIN') + '</button><button class="pr" data-x="sair">Desconectar</button></div></div>';
   const cpg = c => `<button class="it ${c.pago ? 'pg' : ''}" data-ct="${c.linha}" aria-pressed="${c.pago}"><span class="ck">${c.pago ? '✓' : ''}</span><div>${esc(c.desc)}<div class="s">${esc(c.data)}${c.pago && c.marcado ? ' · paga em ' + esc(c.marcado) : ''}</div></div><span>${R(c.valor)}</span></button>`;
   $('contas').innerHTML = `<div class="c"><h2>A pagar</h2>${D.pag.abertos.map(cpg).join('') || '<div class="s">Nada a pagar.</div>'}<div class="ac"><button data-x="conta">Anotar uma conta</button></div></div><div class="c"><h2>Pagas</h2>${D.pag.pagos.map(cpg).join('') || '<div class="s">Nenhuma ainda.</div>'}</div><div class="s" style="padding:0 4px">Toque para marcar ou desmarcar como paga. Isto é uma lista de contas; para contar como gasto, use Lançar.</div>`;
   if (!$('q')) { $('gastos').innerHTML = '<div id="pen"></div><input class="cx" id="q" type="search" placeholder="Buscar gasto" aria-label="Buscar gasto" style="margin-bottom:10px"><div id="ex"></div>'; $('q').value = busca; $('q').oninput = e => { busca = e.target.value.toLowerCase(); extrato(); }; }
   extrato();
   document.querySelectorAll('main section').forEach(x => x.classList.toggle('on', x.id === aba));
   document.querySelectorAll('nav [data-p]').forEach(b => b.classList.toggle('on', b.dataset.p === aba));
+}
+// Investido: total guardado e aporte do mês. Aqui passar da meta é bom, por isso a barra não fica vermelha.
+function cartaoInv(g) {
+  const iv = item(g, 'Saldo investido'), a = item(g, 'Aporte do mês'); if (!iv && !a) return '';
+  const falta = a ? a.p - a.r : 0;
+  return `<div class="c"><div class="s">Investido</div>${iv ? `<div style="font-size:26px;font-weight:700">${R0(iv.r)}</div>` : ''}` +
+    (a ? `<div class="l" style="margin-top:8px"><b>Aporte do mês</b><span>${falta > .5 ? 'faltam ' + R0(falta) : a.p > 0 ? 'meta alcançada' : ''}</span></div>${barra(Math.max(0, Math.min(a.r, a.p)), a.p)}<div class="s" style="margin-top:6px">${R0(a.r)}${a.p > 0 ? ' da meta de ' + R0(a.p) : ''}</div>` : '') +
+    '<div class="ac"><button class="ch" data-x="aporte">Investir</button><button data-x="resgate">Resgatar</button></div></div>';
 }
 function subs(x) {
   return `<div class="subs">${(x.det || []).filter(d => d.p || d.r || d.ed).map(d => `<${d.ed ? `button data-ed="${esc(x.n)}|${esc(d.n)}"` : 'div'} class="l"><span>${esc(d.n)} <span class="s">${R0(d.r)} de <span class="${d.ed ? 'edt' : ''}">${R0(d.p)}</span></span></span>${resto(d.p, d.r)}</${d.ed ? 'button' : 'div'}>`).join('')}<div class="s">Toque num item para mudar o previsto.</div></div>`;
@@ -210,8 +270,9 @@ const ehInv = c => /^investimento$/i.test(c), ehRes = c => /^resgate/i.test(c);
 function opcoes() {
   if (F.t === 'g') return D.cats.filter(c => !ehInv(c.chave)).map(c => ({ k: c.chave, n: rotulo(c), u: c.uso || 0 })).sort((a, b) => b.u - a.u);
   if (F.t === 'e') return D.tipos.filter(t => !ehRes(t)).map(t => ({ k: t, n: t }));
-  return [{ k: 'Investimento', n: 'Aporte' }, { k: D.tipos.find(ehRes) || 'Resgate de investimento', n: 'Resgate' }];
+  return opcoesInv();
 }
+const opcoesInv = () => [{ k: 'Investimento', n: 'Aporte' }, { k: D.tipos.find(ehRes) || 'Resgate de investimento', n: 'Resgate' }];
 function folha() {
   let ops = opcoes(), corta = F.t === 'g' && !verTodas && ops.length > 10;
   if (corta) { const s = ops.find(o => o.k === F.cat); ops = ops.slice(0, 9); if (s && !ops.includes(s)) ops.push(s); }
@@ -297,9 +358,13 @@ document.addEventListener('click', e => {
   else if (d.x === 'fechar') fecharF();
   else if (d.x === 'todas') { verTodas = true; folha(); }
   else if (d.x === 'conta') novaConta();
+  else if (d.x === 'aporte') abrirF({ t: 'i', cat: 'Investimento' });
+  else if (d.x === 'resgate') abrirF({ t: 'i', cat: opcoesInv()[1].k });
   else if (d.x === 'pin') telaCriarPin(con, true);
+  else if (d.x === 'dig') telaNovaDigital(con, entrar);
   else if (d.x === 'sair') { if (d.cf) { esquecer(); mes = null; telaConectar(); } else { d.cf = 1; b.textContent = fila.length ? 'Há envio pendente. Confirmar?' : 'Confirmar'; } }
 });
 if ('serviceWorker' in navigator && !document.documentElement.dataset.teste) navigator.serviceWorker.register('sw.js').catch(() => { });
-if (LS.getItem('fin_sal') && LS.getItem('fin_con')) telaPin(); else telaConectar();
+let podeDig = false; temDigital().then(v => { podeDig = v; });
+if (LS.getItem('fin_con') && (LS.getItem('fin_sal') || digGuardada())) telaAbrir(); else telaConectar();
 }
