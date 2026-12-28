@@ -219,7 +219,9 @@ function tela() {
   else {
     const ab = D.pag.abertos;
     const topo = (n, rot, cor) => { const x = item(g, n); return x ? `<div class="es"><div class="s">${rot}</div><div class="gr ${cor}">${R0(x.r)}</div><div class="s">previsto ${R0(x.p)}</div></div>` : ''; };
-    $('inicio').innerHTML = `<div class="c">${topo('Entrada', 'Entradas', 'pos')}${topo('Saída', 'Saídas', 'neg')}</div>` +
+    // Gasto x meta: não é o total de Saídas, que inclui o investimento.
+    const mg = ((item(g, 'Saída') || {}).det || []).find(x => x.n === 'Meta gasto');
+    $('inicio').innerHTML = `<div class="c">${topo('Entrada', 'Entradas', 'pos')}${topo('Saída', 'Saídas', 'neg')}${mg ? `<div style="margin-top:12px"><div class="l"><b>Gasto do mês</b>${resto(mg.p, mg.r)}</div>${barra(mg.r, mg.p)}<div class="s" style="margin-top:6px">${R0(mg.r)} da meta de ${R0(mg.p)}, sem contar investimento</div></div>` : ''}</div>` +
       (ab.length ? `<button class="c it" data-ir="contas" style="border:0;background:#fff;padding:14px"><div><b>${ab.length} conta${ab.length > 1 ? 's' : ''} a pagar</b><div class="s">${ab.slice(0, 3).map(c => esc(c.desc)).join(', ')}</div></div><span>${R0(ab.reduce((s, c) => s + c.valor, 0))} ›</span></button>` : '') +
       (D.pend.length ? `<button class="c it" data-ir="gastos" style="border:0;background:#fff;padding:14px"><div><b>${D.pend.length} compra${D.pend.length > 1 ? 's' : ''} do banco para confirmar</b></div><span>›</span></button>` : '') +
       cartaoInv(g) +
