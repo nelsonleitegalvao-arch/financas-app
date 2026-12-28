@@ -151,7 +151,7 @@ async function api(fn, args, id) {
 }
 let mes = null, aba = 'inicio', aberto = '', busca = '', buscando = false, falha = '', F = null, desfaz = null, tm, verTodas = false;
 function receber(i) {
-  D = { t: Date.now(), atual: i.grupos.atual, g: { ...(D ? D.g : {}), [i.grupos.mes]: i.grupos }, cats: i.cats, tipos: i.tipos, cart: i.cart, fech: i.fech, ultimos: i.ultimos, pag: i.pag, pend: i.pend };
+  D = { t: Date.now(), atual: i.grupos.atual, g: { ...(D ? D.g : {}), [i.grupos.mes]: i.grupos }, cats: i.cats, tipos: i.tipos, cart: i.cart, fech: i.fech, ultimos: i.ultimos, pag: i.pag, pend: i.pend, fat: i.fat || [] };
   if (mes === null) mes = D.atual;
 }
 let vez = 0;
@@ -236,6 +236,7 @@ function telas() {
     $('inicio').innerHTML = `<div class="c">${topo('Entrada', 'Entradas', 'pos')}${topo('Saída', 'Saídas', 'neg')}${mg ? `<div style="margin-top:12px"><div class="l"><b>Gasto do mês</b>${resto(mg.p, mg.r)}</div>${barra(mg.r, mg.p)}<div class="s" style="margin-top:6px">${R0(mg.r)} da meta de ${R0(mg.p)}, sem contar investimento</div></div>` : ''}</div>` +
       (ab.length ? `<button class="c it" data-ir="contas" style="border:0;background:#fff;padding:14px"><div><b>${ab.length} conta${ab.length > 1 ? 's' : ''} a pagar</b><div class="s">${ab.slice(0, 3).map(c => esc(c.desc)).join(', ')}</div></div><span>${R0(ab.reduce((s, c) => s + c.valor, 0))} ›</span></button>` : '') +
       (pends().length ? `<button class="c it" data-ir="gastos" style="border:0;background:#fff;padding:14px"><div><b>${pends().length} ${pends().length > 1 ? 'movimentos' : 'movimento'} do banco para confirmar</b></div><span>›</span></button>` : '') +
+      telaFat() +
       cartaoInv(g) +
       `<div class="c"><h2>Onde estou gastando</h2>${g.lista.filter(x => !FORA.includes(x.n)).map(x => `<button class="cat" data-gr="${esc(x.n)}" aria-expanded="${aberto === x.n}"><div class="l"><b>${esc(x.n)}</b>${resto(x.p, x.r)}</div>${barra(x.r, x.p)}</button>` + (aberto === x.n ? subs(x) : '')).join('')}</div>`;
     const lin = (n, rot, k = 'r') => { const x = item(g, n); return x ? `<div class="l" style="padding:9px 0"><span>${rot}<div class="s">previsto ${R0(x.p)}</div></span><span class="${x[k] < 0 ? 'neg' : ''}"><b>${R0(x[k])}</b></span></div>` : ''; };
@@ -254,11 +255,38 @@ function telas() {
 // Contas: tocar na caixa marca como paga (e a planilha lança o gasto); os três pontos mudam ou tiram a conta.
 function telaContas() {
   const ab = D.pag.abertos, fx = D.pag.fixas || [], h = new Date().setHours(0, 0, 0, 0), falta = ab.reduce((s, c) => s + c.valor, 0);
-  const cpg = c => `<div class="ctl"><button class="it ${c.pago ? 'pg' : ''}" data-ct="${c.linha}" aria-pressed="${c.pago}"><span class="ck">${c.pago ? '✓' : ''}</span><div>${esc(c.desc)}<div class="s">${c.pago ? esc(c.data) + (c.marcado ? ' · paga em ' + esc(c.marcado) : '') : c.ord < h ? `<span class="neg">venceu em ${esc(c.data.slice(0, 5))}</span>` : 'vence em ' + esc(c.data.slice(0, 5))}</div></div><span>${c.valor ? R(c.valor) : '<span class="s">pôr valor</span>'}</span></button>${c.pago ? '' : `<button class="pts" data-ce="${c.linha}" aria-label="Mudar ${esc(c.desc)}">⋯</button>`}</div>`;
+  const cpg = c => `<div class="ctl"><button class="it ${c.pago ? 'pg' : ''}" data-ct="${c.linha}" aria-pressed="${c.pago}"><span class="ck">${c.pago ? '✓' : ''}</span><div>${esc(c.desc)}<div class="s">${c.pago ? esc(c.data) + (c.marcado ? ' · paga em ' + esc(c.marcado) : '') : c.ord < h ? `<span class="neg">venceu em ${esc(c.data.slice(0, 5))}</span>` : 'vence em ' + esc(c.data.slice(0, 5))}</div></div><span>${c.valor ? R(c.valor) : fatDaConta(c) ? '<span class="s">± ' + R(fatDaConta(c).est) + '</span>' : '<span class="s">pôr valor</span>'}</span></button>${c.pago ? '' : `<button class="pts" data-ce="${c.linha}" aria-label="Mudar ${esc(c.desc)}">⋯</button>`}</div>`;
   return `<div class="c"><h2>A pagar</h2>${falta ? `<div class="s">Faltam ${R(falta)}${ab.some(c => !c.valor) ? ' + as faturas' : ''}</div>` : ''}${ab.map(cpg).join('') || '<div class="s">Nada a pagar.</div>'}<div class="s" style="margin-top:8px">Marque ao pagar: o gasto entra sozinho. Não use Lançar para a mesma conta.</div><div class="ac"><button data-x="conta">Conta só deste mês</button></div></div>` +
     `<div class="c"><h2>Contas mensais</h2>${fx.map(f => `<button class="it" data-fx="${f.id}"><div>${esc(f.nome)}<div class="s">todo dia ${f.dia}</div></div><span>${f.agora ? R(f.agora) : '<span class="s">varia</span>'} ›</span></button>`).join('') || '<div class="s">Nenhuma ainda.</div>'}<div class="ac"><button class="ch" data-x="fixa">Nova conta mensal</button></div></div>` +
     `<div class="c"><h2>Pagas</h2>${D.pag.pagos.map(cpg).join('') || '<div class="s">Nenhuma ainda.</div>'}</div>`;
 }
+// Faturas: compras lançadas + fixos e parcelas. Só mostra; quem conta como gasto são as compras.
+const fats = () => (D.fat || []).filter(f => mes === D.atual || f.mes === mes);
+const difFat = f => f.banco == null ? '' : Math.abs(f.banco - f.conf) < .005 ? '<span class="pos">Bate com o banco</span>' : f.banco > f.conf ? `<span class="neg">Faltam lançar ${R(f.banco - f.conf)}</span>` : `<span class="neg">${R(f.conf - f.banco)} a mais que no banco</span>`;
+function telaFat() {
+  const l = fats(); if (!l.length) return '';
+  return `<div class="c"><h2>Faturas</h2>${l.map(f => `<button class="it" data-ft="${f.k}|${f.mes}"><div><b>${esc(f.nome)}</b><div class="s">${f.paga ? 'paga' : (f.aberta ? 'aberta, fecha em ' : 'fechou em ') + esc(f.fecha) + (f.vence ? ' · vence em ' + esc(f.vence) : '')}</div><div class="s">${R(f.conf)} já lançados${f.banco != null ? ' · ' + difFat(f) : ''}</div></div><span>${R(f.est)} ›</span></button>`).join('')}<div class="s" style="margin-top:8px">O valor à direita é a estimativa: o que já entrou mais o previsto.</div></div>`;
+}
+const achaFat = c => (D.fat || []).find(f => f.k + '|' + f.mes === c);
+function verFat(c) {
+  const f = achaFat(c); if (!f) return;
+  const li = (a, b, v) => `<div class="it"><div>${a}${b ? `<div class="s">${b}</div>` : ''}</div><span>${v}</span></div>`;
+  caixa(esc(f.nome), `<div class="s">Fatura de ${nomeMes(f.mes).toLowerCase()}, ${f.aberta ? 'fecha' : 'fechou'} em ${esc(f.fecha)}</div><div class="gr">${R(f.est)}</div><div class="s">estimativa · ${R(f.conf)} já lançados</div>
+  <div class="rot" style="margin-top:20px"><label for="fb">Total que o banco mostra agora</label></div><div class="duas"><div><input class="cx" id="fb" inputmode="decimal" autocomplete="off" placeholder="0,00" value="${f.banco != null ? br(f.banco) : ''}"></div><div class="ac" style="margin:0"><button class="ch" id="fbs">Comparar</button></div></div>
+  ${f.banco != null ? `<div class="s" style="margin-top:8px">${difFat(f)} · conferido em ${esc(f.bancoEm)}</div>` : ''}
+  <h2 style="margin:22px 0 4px;font-size:16px;color:var(--az)">Fixos e parcelas</h2><div class="s">Toque quando a cobrança aparecer na fatura.</div>${f.itens.map(i => `<button class="it" data-fi="${f.k}|${f.mes}|${i.linha}"><div>${esc(i.n)}<div class="s">${i.r ? '<span class="pos">já na fatura</span>' : 'previsto'}</div></div><span class="${i.r ? '' : 's'}">${R(i.r || i.p)}</span></button>`).join('') || '<div class="s">Nenhum.</div>'}
+  <h2 style="margin:22px 0 4px;font-size:16px;color:var(--az)">Compras · ${R(f.totCompras)}</h2>${f.compras.map(x => { const q = partes(x.t); return li(esc(q.n), esc([x.d, q.d].filter(Boolean).join(' · ')), q.v === null ? '' : R(q.v)); }).join('') || '<div class="s">Nenhuma compra lançada.</div>'}`);
+  $('fbs').onclick = () => { const v = num($('fb').value); if (!(v > 0)) return aviso('Digite o total que o banco mostra.'); fecharF(); agir('appFaturaBanco', [f.k, f.mes, br(v)]); };
+}
+function itemFat(c) {
+  const [k, m, l] = c.split('|'), f = achaFat(k + '|' + m), i = f && f.itens.find(x => x.linha == l); if (!i) return;
+  caixa(esc(i.n), `<div class="val"><label for="pv">R$</label><input id="pv" inputmode="decimal" autocomplete="off" value="${br(i.r || i.p)}"></div><p class="s">Valor cobrado na fatura do ${esc(f.nome)}.</p>${i.r ? '<div class="ac"><button class="pr" id="fiv">Ainda não veio na fatura</button></div>' : ''}<div class="ok"><button id="pvs">Já está na fatura</button></div>`);
+  const vai = t => { fecharF(); agir('appFaturaItem', [f.k, f.mes, i.linha, i.n, t]); };
+  $('pvs').onclick = () => { const v = num($('pv').value); if (!(v > 0)) return aviso('Digite o valor cobrado.'); vai(br(v)); };
+  if (i.r) $('fiv').onclick = () => vai('');
+}
+// Fatura que corresponde a uma conta "Cartão ..." da lista de contas, para sugerir o valor.
+const fatDaConta = c => { if (!c.fat) return null; const [, m, a] = c.data.split('/').map(Number), e = (a - 2027) * 12 + m; return (D.fat || []).find(f => f.nome === c.desc && f.mes === e) || null; };
 // Investido: total guardado e aporte do mês. Aqui passar da meta é bom, por isso a barra não fica vermelha.
 function cartaoInv(g) {
   const iv = item(g, 'Saldo investido'), a = item(g, 'Aporte do mês'); if (!iv && !a) return '';
@@ -417,7 +445,8 @@ function marcar(l) {
   const c = achaConta(l); if (!c || c.ocup) return;
   const vai = v => { c.ocup = true; agir('pgPagMarcar', v ? [c.linha, c.desc, true, br(v)] : [c.linha, c.desc, !c.pago]).then(() => { c.ocup = false; }); };
   if (c.pago || c.valor) return vai();
-  caixa(esc(c.desc), '<div class="val"><label for="pv">R$</label><input id="pv" inputmode="decimal" autocomplete="off" placeholder="0,00"></div><p class="s">Quanto você pagou?</p><div class="ok"><button id="pvs">Marcar como paga</button></div>');
+  const ft = fatDaConta(c), usa = ft && !ft.aberta && ft.banco != null, sg = ft ? (usa ? ft.banco : ft.est) : 0;
+  caixa(esc(c.desc), `<div class="val"><label for="pv">R$</label><input id="pv" inputmode="decimal" autocomplete="off" placeholder="0,00" value="${sg > 0 ? br(sg) : ''}"></div>` + (sg > 0 ? `<p class="s">${usa ? 'É o total do banco que você anotou em ' + esc(ft.bancoEm) + '.' : 'É a estimativa do app.'} Confira com a fatura fechada.</p>` : '') + '<p class="s">Quanto você pagou?</p><div class="ok"><button id="pvs">Marcar como paga</button></div>');
   $('pv').focus(); $('pvs').onclick = () => { const v = num($('pv').value); if (!(v > 0)) return aviso('Digite o valor pago.'); fecharF(); vai(v); };
 }
 $('ant').onclick = () => irMes(mes - 1); $('prox').onclick = () => irMes(mes + 1);
@@ -431,6 +460,8 @@ document.addEventListener('click', e => {
   else if (d.ed) previsto(...d.ed.split('|'));
   else if (d.ct) marcar(d.ct);
   else if (d.lc) verLanc(d.lc);
+  else if (d.ft) verFat(d.ft);
+  else if (d.fi) itemFat(d.fi);
   else if (d.df) desfazerL(d.df);
   else if (d.t) { F.t = d.t; F.cat = d.t === 'i' ? 'Investimento' : ''; folha(); }
   else if (d.c) { F.cat = d.c; folha(); }
