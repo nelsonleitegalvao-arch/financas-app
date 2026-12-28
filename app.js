@@ -32,7 +32,7 @@ async function ler(nome, k = K) {
   const [iv, c] = v.split('.');
   return JSON.parse(new TextDecoder().decode(await crypto.subtle.decrypt({ name: 'AES-GCM', iv: un64(iv) }, k, un64(c))));
 }
-function esquecer() { soltarDigital(digGuardada()); ['fin_sal', 'fin_dig', 'fin_con', 'fin_dados', 'fin_fila', 'fin_erros', 'fin_depois'].forEach(k => LS.removeItem(k)); K = con = D = null; fila = []; }
+function esquecer() { soltarDigital(digGuardada()); ['fin_sal', 'fin_dig', 'fin_con', 'fin_dados', 'fin_fila', 'fin_erros', 'fin_depois', 'fin_not'].forEach(k => LS.removeItem(k)); K = con = D = null; fila = []; }
 // ---------- digital: a chave do cofre sai do próprio celular, só depois da digital (ou do bloqueio de tela) ----------
 async function temDigital() { try { return !!(window.PublicKeyCredential && await PublicKeyCredential.isUserVerifyingPlatformAuthenticatorAvailable()); } catch { return false; } }
 const semDigital = () => Object.assign(new Error('Este aparelho não libera a digital para o app.'), { sem: true });
@@ -182,12 +182,12 @@ async function enviarFila() {
       try {
         const r = await api(x.fn, x.args, x.id); if (!K) return;
         fila = fila.filter(y => y !== x); fez = true; await guardar('fin_fila', fila);
-        const m = typeof r === 'string' ? r : r.msg;
+        const m = typeof r === 'string' ? r : r.msg; notificar('Lançado: ' + x.rot);
         if (r && r.linha) aviso(m, 'Desfazer', () => agir('pgDesfazerEntrada', [r.linha, r.tipo, r.valor])); else aviso(m.replace(/^(.*?): lançado → /, '$1 lançado: '));
       } catch (e) {
         if (!K) return;
         if (e.rede) { falha = e.message; break; }
-        x.erro = e.message; await guardar('fin_fila', fila); aviso('Não lançou: ' + e.message, 'Ver', () => { aba = 'gastos'; });
+        x.erro = e.message; await guardar('fin_fila', fila); notificar('Não lançou: ' + x.rot + '. Abra o app para ver.'); aviso('Não lançou: ' + e.message, 'Ver', () => { aba = 'gastos'; });
       }
     }
   } finally { enviando = false; if (K) tela(); }
@@ -195,8 +195,18 @@ async function enviarFila() {
 }
 async function agir(fn, args, depois) {
   aviso('Gravando…');
-  try { const r = await api(fn, args, crypto.randomUUID()); const m = typeof r === 'string' ? r : (r && r.msg) || 'Gravado.'; aviso(m); if (depois) depois(r); atualizar(); return true; }
+  try { const r = await api(fn, args, crypto.randomUUID()); const m = typeof r === 'string' ? r : (r && r.msg) || 'Gravado.'; aviso(m); if (fn === 'pgPagMarcar' && /lançada como gasto/.test(m)) notificar(m); if (depois) depois(r); atualizar(); return true; }
   catch (e) { aviso(e.rede ? 'Sem resposta. Atualize para conferir se gravou.' : e.message); return false; }
+}
+// Notificação do celular quando um lançamento é gravado (ou recusado). Liga em Saldo > Este celular.
+const temNot = () => 'Notification' in window && 'serviceWorker' in navigator;
+const notLigada = () => temNot() && Notification.permission === 'granted' && LS.getItem('fin_not') === '1';
+function notificar(t) { if (notLigada()) navigator.serviceWorker.ready.then(r => r.showNotification('Finanças 27', { body: t, icon: 'icone-192.png', tag: 'lanc-' + Date.now() })).catch(() => { }); }
+async function trocarNot() {
+  if (notLigada()) { LS.removeItem('fin_not'); aviso('Notificações desligadas.'); return tela(); }
+  const p = await Notification.requestPermission();
+  if (p !== 'granted') return aviso('O celular não permitiu. Libere as notificações deste app nas configurações do Android.');
+  LS.setItem('fin_not', '1'); aviso('Notificações ligadas.'); notificar('Pronto. Aviso aqui a cada lançamento gravado.'); tela();
 }
 function aviso(t, b, f) { $('msg').firstChild.textContent = t; const bt = $('msg').lastChild; bt.textContent = b || ''; bt.style.display = b ? '' : 'none'; desfaz = f; $('msg').classList.add('on'); clearTimeout(tm); tm = setTimeout(() => $('msg').classList.remove('on'), b ? 9000 : 6000); }
 $('msg').lastChild.onclick = () => { $('msg').classList.remove('on'); if (desfaz) desfaz(); tela(); };
@@ -232,7 +242,7 @@ function tela() {
       `<div class="c">${lin('Entrada', 'Entrou')}${lin('Saída', 'Saiu')}${lin('Reposição', 'Reposição recebida')}${lin('Aporte do mês', 'Aporte do mês')}</div>` +
       `<div class="c"><div class="s">Total investido</div><div style="font-size:26px;font-weight:700">${R0(iv ? iv.r : 0)}</div></div>`;
   }
-  $('saldo').innerHTML += '<div class="c"><h2>Este celular</h2><div class="ac">' + (podeDig && !digGuardada() ? '<button data-x="dig">Usar a digital</button>' : '') + '<button data-x="pin">' + (digGuardada() ? 'Usar PIN no lugar da digital' : 'Trocar o PIN') + '</button><button class="pr" data-x="sair">Desconectar</button></div></div>';
+  $('saldo').innerHTML += '<div class="c"><h2>Este celular</h2><div class="ac" style="flex-wrap:wrap">' + (podeDig && !digGuardada() ? '<button data-x="dig">Usar a digital</button>' : '') + '<button data-x="pin">' + (digGuardada() ? 'Usar PIN no lugar da digital' : 'Trocar o PIN') + '</button>' + (temNot() ? '<button data-x="not">' + (notLigada() ? 'Desligar notificações' : 'Ligar notificações') + '</button>' : '') + '<button class="pr" data-x="sair">Desconectar</button></div></div>';
   $('contas').innerHTML = telaContas();
   if (!$('q')) { $('gastos').innerHTML = '<div id="pen"></div><input class="cx" id="q" type="search" placeholder="Buscar gasto" aria-label="Buscar gasto" style="margin-bottom:10px"><div id="ex"></div>'; $('q').value = busca; $('q').oninput = e => { busca = e.target.value.toLowerCase(); extrato(); }; }
   extrato();
@@ -408,6 +418,7 @@ document.addEventListener('click', e => {
   else if (d.x === 'aporte') abrirF({ t: 'i', cat: 'Investimento' });
   else if (d.x === 'resgate') abrirF({ t: 'i', cat: opcoesInv()[1].k });
   else if (d.x === 'pin') telaCriarPin(con, true);
+  else if (d.x === 'not') trocarNot();
   else if (d.x === 'dig') telaNovaDigital(con, entrar);
   else if (d.x === 'sair') { if (d.cf) { esquecer(); mes = null; telaConectar(); } else { d.cf = 1; b.textContent = fila.length ? 'Há envio pendente. Confirmar?' : 'Confirmar'; } }
 });
