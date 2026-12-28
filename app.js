@@ -223,7 +223,7 @@ function tela() {
     const mg = ((item(g, 'Saída') || {}).det || []).find(x => x.n === 'Meta gasto');
     $('inicio').innerHTML = `<div class="c">${topo('Entrada', 'Entradas', 'pos')}${topo('Saída', 'Saídas', 'neg')}${mg ? `<div style="margin-top:12px"><div class="l"><b>Gasto do mês</b>${resto(mg.p, mg.r)}</div>${barra(mg.r, mg.p)}<div class="s" style="margin-top:6px">${R0(mg.r)} da meta de ${R0(mg.p)}, sem contar investimento</div></div>` : ''}</div>` +
       (ab.length ? `<button class="c it" data-ir="contas" style="border:0;background:#fff;padding:14px"><div><b>${ab.length} conta${ab.length > 1 ? 's' : ''} a pagar</b><div class="s">${ab.slice(0, 3).map(c => esc(c.desc)).join(', ')}</div></div><span>${R0(ab.reduce((s, c) => s + c.valor, 0))} ›</span></button>` : '') +
-      (D.pend.length ? `<button class="c it" data-ir="gastos" style="border:0;background:#fff;padding:14px"><div><b>${D.pend.length} compra${D.pend.length > 1 ? 's' : ''} do banco para confirmar</b></div><span>›</span></button>` : '') +
+      (D.pend.length ? `<button class="c it" data-ir="gastos" style="border:0;background:#fff;padding:14px"><div><b>${D.pend.length} ${D.pend.length > 1 ? 'movimentos' : 'movimento'} do banco para confirmar</b></div><span>›</span></button>` : '') +
       cartaoInv(g) +
       `<div class="c"><h2>Onde estou gastando</h2>${g.lista.filter(x => !FORA.includes(x.n)).map(x => `<button class="cat" data-gr="${esc(x.n)}" aria-expanded="${aberto === x.n}"><div class="l"><b>${esc(x.n)}</b>${resto(x.p, x.r)}</div>${barra(x.r, x.p)}</button>` + (aberto === x.n ? subs(x) : '')).join('')}</div>`;
     const lin = (n, rot, k = 'r') => { const x = item(g, n); return x ? `<div class="l" style="padding:9px 0"><span>${rot}<div class="s">previsto ${R0(x.p)}</div></span><span class="${x[k] < 0 ? 'neg' : ''}"><b>${R0(x[k])}</b></span></div>` : ''; };
@@ -268,7 +268,7 @@ function partes(t) {
 const rotulo = c => c.nome || c.chave.charAt(0).toUpperCase() + c.chave.slice(1);
 function extrato() {
   const er = fila.map(x => `<div class="c ${x.erro ? 'er2' : 'av'}"><b>${esc(x.rot)}</b><div>${x.erro ? esc(x.erro) : 'Aguardando envio'}</div>${x.erro ? `<div class="ac"><button data-fr="${x.id}">Tentar de novo</button><button class="pr" data-fd="${x.id}">Descartar</button></div>` : ''}</div>`).join('');
-  $('pen').innerHTML = er + D.pend.map(p => `<div class="c"><div class="l"><b>${esc(p.loja || p.titulo || p.app)}</b><b>${p.valor != null ? R(p.valor) : '?'}</b></div><div class="s">${esc(p.quando)} · ${esc(p.texto)}</div><div class="ac"><button class="ch" data-pc="${p.linha}">Conferir e lançar</button><button class="pr" data-pd="${p.linha}">Descartar</button></div></div>`).join('');
+  $('pen').innerHTML = er + D.pend.map(p => `<div class="c"><div class="l"><b>${esc(p.loja || p.titulo || p.app)}</b><b class="${p.tipo === 'pixrec' ? 'pos' : ''}">${p.valor != null ? (p.tipo === 'pixrec' ? '+ ' : '') + R(p.valor) : '?'}</b></div><div class="s">${esc(p.quando)} · ${esc(p.texto)}</div>${p.ja ? `<div class="inf av" style="margin:8px 0 0">Parece já lançado: ${esc(p.ja)}. Se for o mesmo, descarte.</div>` : ''}<div class="ac"><button class="ch" data-pc="${p.linha}">Conferir e lançar</button><button class="pr" data-pd="${p.linha}">Descartar</button></div></div>`).join('');
   const l = D.ultimos.map(x => ({ ...x, q: partes(x.texto) })).filter(x => (x.q.n + ' ' + x.texto).toLowerCase().includes(busca)), hj = hoje(), hd = hj.slice(8) + '/' + hj.slice(5, 7);
   $('ex').innerHTML = [...new Set(l.map(x => x.data))].map(d => `<div class="c"><h2>${d === hd ? 'Hoje' : esc(d)}</h2>${l.filter(x => x.data === d).map(x => { const f = /\[desfeito/i.test(x.desc); return `<button class="it" data-lc="${x.linha}"><div class="${f ? 'fx' : ''}">${esc(x.q.n)}<div class="s">${esc([x.q.d, x.q.c ? cart(x.q.c) : 'À vista', x.sit !== 'Lançado' ? x.sit : '', f ? 'desfeito' : ''].filter(Boolean).join(' · '))}</div></div><span class="${f ? 'fx' : ''}">${x.q.v === null ? '' : R(x.q.v)}</span></button>`; }).join('')}</div>`).join('') || '<div class="c s">Nenhum gasto encontrado.</div>';
 }
@@ -289,7 +289,7 @@ const dataConta = () => perguntaMes() && F.prox === 1 ? mesSeg(F.data) : F.data;
 function folha() {
   let ops = opcoes(), corta = F.t === 'g' && !verTodas && ops.length > 10;
   if (corta) { const s = ops.find(o => o.k === F.cat); ops = ops.slice(0, 9); if (s && !ops.includes(s)) ops.push(s); }
-  $('folha').firstChild.innerHTML = `<button class="x" data-x="fechar" aria-label="Fechar">×</button><h2 style="margin:4px 0 14px;font-size:20px">${F.pend ? 'Confirmar compra' : 'Lançar'}</h2>
+  $('folha').firstChild.innerHTML = `<button class="x" data-x="fechar" aria-label="Fechar">×</button><h2 style="margin:4px 0 14px;font-size:20px">${F.pend ? (F.t === 'e' ? 'Confirmar entrada' : 'Confirmar gasto') : 'Lançar'}</h2>
   ${F.pend ? '' : `<div class="seg">${[['g', 'Gasto'], ['e', 'Entrada'], ['i', 'Investir']].map(x => `<button data-t="${x[0]}" class="${F.t === x[0] ? 'on' : ''}">${x[1]}</button>`).join('')}</div>`}
   <div class="val"><label for="v">R$</label><input id="v" inputmode="decimal" autocomplete="off" placeholder="0,00" value="${esc(F.txt)}"></div>
   <div class="rot">${F.t === 'g' ? 'Com o quê?' : 'Tipo'}</div><div class="chips">${ops.map(o => `<button data-c="${esc(o.k)}" class="${F.cat === o.k ? 'on' : ''}">${esc(o.n)}</button>`).join('')}${corta ? '<button data-x="todas">Mais…</button>' : ''}</div>
@@ -317,6 +317,7 @@ function info() {
 function lancar() {
   const v = num(F.txt), o = opcoes().find(x => x.k === F.cat), rot = `${o ? o.n : F.cat} ${R(v)}`, dc = dataConta(), desc = (F.desc.trim() + (dc !== F.data ? ` (recebido em ${F.data.split('-').reverse().join('/')})` : '')).trim(), x = F; fecharF();
   aviso(rot + ': enviando…');
+  if (x.pend && x.t === 'e') return enfileirar('pgConfirmarPendente', [{ linha: x.pend.linha, texto: x.pend.texto, valor: br(v), cat: x.cat, ent: true, data: dc, loja: x.pend.loja, desc }], rot);
   if (x.pend) return enfileirar('pgConfirmarPendente', [{ linha: x.pend.linha, texto: x.pend.texto, valor: br(v), cat: x.cat, cartao: x.pag, data: x.data, loja: desc }], rot);
   if (x.t === 'e' || ehRes(x.cat)) return enfileirar('pgLancarEntrada', [{ valor: br(v), tipo: x.cat, data: dc, desc }], rot);
   enfileirar('pgLancar', [{ valor: br(v), cat: x.cat, cartao: x.t === 'g' ? x.pag : '', data: x.data, desc }], rot);
@@ -396,7 +397,7 @@ document.addEventListener('click', e => {
   else if (d.pg !== undefined) { F.pag = d.pg; folha(); }
   else if (d.fr) { const x = fila.find(y => y.id === d.fr); delete x.erro; tela(); enviarFila(); }
   else if (d.fd) { fila = fila.filter(y => y.id !== d.fd); guardar('fin_fila', fila); tela(); }
-  else if (d.pc) { const p = D.pend.find(y => y.linha == d.pc); abrirF({ pend: p, txt: p.valor != null ? br(p.valor) : '', cat: p.cat || '', pag: p.cartao || '', data: p.dataISO || hoje(), desc: p.loja || '' }); }
+  else if (d.pc) { const p = D.pend.find(y => y.linha == d.pc); abrirF({ pend: p, t: p.tipo === 'pixrec' ? 'e' : 'g', txt: p.valor != null ? br(p.valor) : '', cat: p.cat || '', pag: p.cartao || '', data: p.dataISO || hoje(), desc: p.tipo === 'pixrec' ? '' : p.loja || '' }); }
   else if (d.pd) { const p = D.pend.find(y => y.linha == d.pd); if (d.cf) agir('pgDescartarPendente', [p.linha, p.texto]); else { d.cf = 1; b.textContent = 'Confirmar'; } }
   else if (d.x === 'fechar') fecharF();
   else if (d.x === 'todas') { verTodas = true; folha(); }
