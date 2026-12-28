@@ -53,3 +53,4 @@ button.x{float:right;width:46px;height:46px;border:0;background:none;font-size:2
 .subs button.l{width:100%;border:0;background:none;text-align:left;padding:10px 0;font-size:15px}.edt{color:#0f6b63;text-decoration:underline dotted}
 .fx{text-decoration:line-through;color:#5b6472}
 select.cx{appearance:auto}
+.ctl{display:flex;align-items:stretch;border-bottom:1px solid var(--linha)}.ctl:last-of-type{border:0}.ctl .it{border:0;min-width:0}.pts{flex:none;width:44px;margin-right:-10px;border:0;background:none;font-size:22px;color:var(--cinza)}

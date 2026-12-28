@@ -231,12 +231,19 @@ function tela() {
       `<div class="c"><div class="s">Total investido</div><div style="font-size:26px;font-weight:700">${R0(iv ? iv.r : 0)}</div></div>`;
   }
   $('saldo').innerHTML += '<div class="c"><h2>Este celular</h2><div class="ac">' + (podeDig && !digGuardada() ? '<button data-x="dig">Usar a digital</button>' : '') + '<button data-x="pin">' + (digGuardada() ? 'Usar PIN no lugar da digital' : 'Trocar o PIN') + '</button><button class="pr" data-x="sair">Desconectar</button></div></div>';
-  const cpg = c => `<button class="it ${c.pago ? 'pg' : ''}" data-ct="${c.linha}" aria-pressed="${c.pago}"><span class="ck">${c.pago ? '✓' : ''}</span><div>${esc(c.desc)}<div class="s">${esc(c.data)}${c.pago && c.marcado ? ' · paga em ' + esc(c.marcado) : ''}</div></div><span>${R(c.valor)}</span></button>`;
-  $('contas').innerHTML = `<div class="c"><h2>A pagar</h2>${D.pag.abertos.map(cpg).join('') || '<div class="s">Nada a pagar.</div>'}<div class="ac"><button data-x="conta">Anotar uma conta</button></div></div><div class="c"><h2>Pagas</h2>${D.pag.pagos.map(cpg).join('') || '<div class="s">Nenhuma ainda.</div>'}</div><div class="s" style="padding:0 4px">Toque para marcar ou desmarcar como paga. Isto é uma lista de contas; para contar como gasto, use Lançar.</div>`;
+  $('contas').innerHTML = telaContas();
   if (!$('q')) { $('gastos').innerHTML = '<div id="pen"></div><input class="cx" id="q" type="search" placeholder="Buscar gasto" aria-label="Buscar gasto" style="margin-bottom:10px"><div id="ex"></div>'; $('q').value = busca; $('q').oninput = e => { busca = e.target.value.toLowerCase(); extrato(); }; }
   extrato();
   document.querySelectorAll('main section').forEach(x => x.classList.toggle('on', x.id === aba));
   document.querySelectorAll('nav [data-p]').forEach(b => b.classList.toggle('on', b.dataset.p === aba));
+}
+// Contas: tocar na caixa marca como paga (e a planilha lança o gasto); os três pontos mudam ou tiram a conta.
+function telaContas() {
+  const ab = D.pag.abertos, fx = D.pag.fixas || [], h = new Date().setHours(0, 0, 0, 0), falta = ab.reduce((s, c) => s + c.valor, 0);
+  const cpg = c => `<div class="ctl"><button class="it ${c.pago ? 'pg' : ''}" data-ct="${c.linha}" aria-pressed="${c.pago}"><span class="ck">${c.pago ? '✓' : ''}</span><div>${esc(c.desc)}<div class="s">${c.pago ? esc(c.data) + (c.marcado ? ' · paga em ' + esc(c.marcado) : '') : c.ord < h ? `<span class="neg">venceu em ${esc(c.data.slice(0, 5))}</span>` : 'vence em ' + esc(c.data.slice(0, 5))}</div></div><span>${c.valor ? R(c.valor) : '<span class="s">pôr valor</span>'}</span></button>${c.pago ? '' : `<button class="pts" data-ce="${c.linha}" aria-label="Mudar ${esc(c.desc)}">⋯</button>`}</div>`;
+  return `<div class="c"><h2>A pagar</h2>${falta ? `<div class="s">Faltam ${R(falta)}${ab.some(c => !c.valor) ? ' + as faturas' : ''}</div>` : ''}${ab.map(cpg).join('') || '<div class="s">Nada a pagar.</div>'}<div class="s" style="margin-top:8px">Marque ao pagar: o gasto entra sozinho. Não use Lançar para a mesma conta.</div><div class="ac"><button data-x="conta">Conta só deste mês</button></div></div>` +
+    `<div class="c"><h2>Contas mensais</h2>${fx.map(f => `<button class="it" data-fx="${f.id}"><div>${esc(f.nome)}<div class="s">todo dia ${f.dia}</div></div><span>${f.agora ? R(f.agora) : '<span class="s">varia</span>'} ›</span></button>`).join('') || '<div class="s">Nenhuma ainda.</div>'}<div class="ac"><button class="ch" data-x="fixa">Nova conta mensal</button></div></div>` +
+    `<div class="c"><h2>Pagas</h2>${D.pag.pagos.map(cpg).join('') || '<div class="s">Nenhuma ainda.</div>'}</div>`;
 }
 // Investido: total guardado e aporte do mês. Aqui passar da meta é bom, por isso a barra não fica vermelha.
 function cartaoInv(g) {
@@ -328,13 +335,40 @@ async function previsto(g, i) {
     $('pv').select(); $('pvs').onclick = () => { const v = $('pv').value; fecharF(); agir('pgSalvarPrevisto', [m, g, i, v], x => { if (x && x.agora != null) aviso(`${i}: previsto era ${R(x.antes)}, agora ${R(x.agora)}.`); }); };
   } catch (e) { caixa('Previsto de ' + esc(i), `<p>${esc(e.message)}</p>`); }
 }
+const campo = (id, rot, extra) => `<div><div class="rot"><label for="${id}">${rot}</label></div><input class="cx" id="${id}" autocomplete="off" ${extra || ''}></div>`;
+const catsConta = () => D.cats.filter(c => !/\(Credito\)$/.test(c.rotulo || '') && !/^(fatura |reposi|investimento)/i.test(c.chave)).map(c => ({ k: c.chave, n: rotulo(c) })).sort((a, b) => a.n.localeCompare(b.n));
+const selCat = v => `<div class="rot"><label for="cc">Conta como gasto em</label></div><select class="cx" id="cc"><option value="?" ${v === null ? 'selected' : ''} disabled>Escolha</option>${catsConta().map(c => `<option value="${esc(c.k)}" ${v !== null && c.k.toLowerCase() === v.toLowerCase() ? 'selected' : ''}>${esc(c.n)}</option>`).join('')}<option value="" ${v === '' ? 'selected' : ''}>Não contar como gasto</option></select>`;
+const AVCARTAO = '<p class="s">Só para o que você paga por Pix, débito ou boleto. O que vai no cartão já entra na fatura.</p>';
 function novaConta() {
-  caixa('Anotar uma conta', `<div class="rot"><label for="cn">Conta</label></div><input class="cx" id="cn" autocomplete="off"><div class="duas"><div><div class="rot"><label for="cv">Valor (R$)</label></div><input class="cx" id="cv" inputmode="decimal" autocomplete="off" placeholder="0,00"></div><div><div class="rot"><label for="cd">Vence em</label></div><input class="cx" type="date" id="cd" value="${hoje()}"></div></div><div class="ok"><button id="cs">Anotar</button></div>`);
-  $('cn').focus(); $('cs').onclick = () => { const n = $('cn').value.trim(), v = num($('cv').value), d = $('cd').value; if (!n || !(v > 0) || !d) return aviso('Preencha a conta, o valor e o dia.'); fecharF(); agir('pgPagNovo', [{ desc: n, data: d, valor: br(v), pago: false }]); };
+  caixa('Conta só deste mês', campo('cn', 'Conta') + '<div class="duas">' + campo('cv', 'Valor (R$)', 'inputmode="decimal" placeholder="0,00"') + campo('cd', 'Vence em', `type="date" value="${hoje()}" min="2026-12-01" max="2027-12-31"`) + '</div>' + selCat(null) + AVCARTAO + '<div class="ok"><button id="cs">Anotar</button></div>');
+  $('cn').focus(); $('cs').onclick = () => { const n = $('cn').value.trim(), v = num($('cv').value), d = $('cd').value, c = $('cc').value; if (!n || !(v > 0) || !d || c === '?') return aviso('Preencha a conta, o valor, o dia e a categoria.'); fecharF(); agir('pgPagNovo', [{ desc: n, data: d, valor: br(v), pago: false, cat: c }]); };
+}
+function contaMensal(id) {
+  const f = id ? (D.pag.fixas || []).find(x => x.id == id) : null; if (id && !f) return;
+  caixa(f ? 'Conta mensal' : 'Nova conta mensal', (f && f.fat ? `<p><b>${esc(f.nome)}</b></p>` : campo('cn', 'Conta', `value="${esc(f ? f.nome : '')}"`)) + '<div class="duas">' + (f && f.fat ? '' : campo('cv', 'Valor (R$)', `inputmode="decimal" value="${f && f.valor ? br(f.valor) : ''}" placeholder="${f && f.prev ? 'Previsto: ' + br(f.agora) : 'Vazio = varia'}"`)) + campo('cd', 'Vence todo dia', `inputmode="numeric" maxlength="2" value="${f ? f.dia : ''}" placeholder="1 a 31"`) + '</div>' +
+    (f && f.fat ? '<p class="s">O valor é pedido quando você marcar a fatura como paga.</p>' : (f && f.prev && !f.valor ? '<p class="s">Sem valor fixo, ela segue o previsto da planilha em cada mês.</p>' : '<p class="s">Se o valor muda todo mês, deixe vazio: o app pergunta quando você marcar.</p>') + selCat(f ? f.cat : null) + (f ? '' : AVCARTAO)) +
+    (f ? '<div class="ac"><button class="pr" id="cp">Parar de repetir</button></div>' : '') + `<div class="ok"><button id="cs">${f ? 'Salvar' : 'Criar'}</button></div>`);
+  if (!f) $('cn').focus();
+  $('cs').onclick = () => {
+    const fat = f && f.fat, n = fat ? f.nome : $('cn').value.trim(), t = fat ? '' : $('cv').value.trim(), v = num(t), d = Number($('cd').value), c = fat ? f.cat : $('cc').value;
+    if (!n || !(d >= 1 && d <= 31) || d % 1 || c === '?') return aviso('Preencha a conta, o dia (1 a 31) e a categoria.'); if (t && !(v > 0)) return aviso('Confira o valor.');
+    fecharF(); agir('pgFixaSalvar', [{ id: f ? f.id : '', nome: n, valor: t ? br(v) : '', dia: d, cat: c }]);
+  };
+  if (f) $('cp').onclick = () => { const b = $('cp'); if (b.dataset.cf) { fecharF(); agir('pgFixaParar', [f.id, f.nome]); } else { b.dataset.cf = 1; b.textContent = 'Confirmar: parar de repetir'; } };
+}
+const achaConta = l => D.pag.abertos.concat(D.pag.pagos).find(x => x.linha == l);
+function mudarConta(l) {
+  const c = achaConta(l); if (!c) return; const [d, m, a] = c.data.split('/');
+  caixa(esc(c.desc), '<div class="duas">' + campo('cv', 'Valor (R$)', `inputmode="decimal" value="${c.valor ? br(c.valor) : ''}" placeholder="0,00"`) + campo('cd', 'Vence em', `type="date" value="${a}-${m}-${d}" min="2026-12-01" max="2027-12-31"`) + `</div><p class="s">${c.fixa ? 'Muda só este mês. Para mudar sempre, toque nela em Contas mensais.' : ''}</p><div class="ac"><button class="pr" id="cp">${c.fixa ? 'Pular este mês' : 'Tirar da lista'}</button></div><div class="ok"><button id="cs">Salvar</button></div>`);
+  $('cs').onclick = () => { const t = $('cv').value.trim(), v = num(t), dt = $('cd').value; if (!dt || (t && !(v > 0))) return aviso('Confira o valor e o dia.'); fecharF(); agir('pgPagEditar', [c.linha, c.desc, t ? br(v) : '', dt]); };
+  $('cp').onclick = () => { const b = $('cp'); if (b.dataset.cf) { fecharF(); agir('pgPagExcluir', [c.linha, c.desc]); } else { b.dataset.cf = 1; b.textContent = 'Confirmar'; } };
 }
 function marcar(l) {
-  const c = D.pag.abertos.concat(D.pag.pagos).find(x => x.linha == l); if (!c || c.ocup) return; c.ocup = true;
-  agir('pgPagMarcar', [c.linha, c.desc, !c.pago]).then(() => { c.ocup = false; });
+  const c = achaConta(l); if (!c || c.ocup) return;
+  const vai = v => { c.ocup = true; agir('pgPagMarcar', v ? [c.linha, c.desc, true, br(v)] : [c.linha, c.desc, !c.pago]).then(() => { c.ocup = false; }); };
+  if (c.pago || c.valor) return vai();
+  caixa(esc(c.desc), '<div class="val"><label for="pv">R$</label><input id="pv" inputmode="decimal" autocomplete="off" placeholder="0,00"></div><p class="s">Quanto você pagou?</p><div class="ok"><button id="pvs">Marcar como paga</button></div>');
+  $('pv').focus(); $('pvs').onclick = () => { const v = num($('pv').value); if (!(v > 0)) return aviso('Digite o valor pago.'); fecharF(); vai(v); };
 }
 $('ant').onclick = () => irMes(mes - 1); $('prox').onclick = () => irMes(mes + 1);
 document.addEventListener('click', e => {
@@ -357,7 +391,10 @@ document.addEventListener('click', e => {
   else if (d.pd) { const p = D.pend.find(y => y.linha == d.pd); if (d.cf) agir('pgDescartarPendente', [p.linha, p.texto]); else { d.cf = 1; b.textContent = 'Confirmar'; } }
   else if (d.x === 'fechar') fecharF();
   else if (d.x === 'todas') { verTodas = true; folha(); }
+  else if (d.ce) mudarConta(d.ce);
+  else if (d.fx) contaMensal(d.fx);
   else if (d.x === 'conta') novaConta();
+  else if (d.x === 'fixa') contaMensal();
   else if (d.x === 'aporte') abrirF({ t: 'i', cat: 'Investimento' });
   else if (d.x === 'resgate') abrirF({ t: 'i', cat: opcoesInv()[1].k });
   else if (d.x === 'pin') telaCriarPin(con, true);
