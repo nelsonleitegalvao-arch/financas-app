@@ -217,9 +217,9 @@ function tela() {
   const g = D.g[mes];
   if (!g) { $('inicio').innerHTML = $('saldo').innerHTML = `<div class="c s">${buscando ? 'Buscando os números…' : 'Sem números deste mês no celular.'}</div>`; }
   else {
-    const sd = item(g, 'Saída'), mg = sd && (sd.det || []).find(x => x.n === 'Meta gasto'), falta = mg ? mg.p - mg.r : 0, h = new Date();
-    const dias = new Date(h.getFullYear(), h.getMonth() + 1, 0).getDate() - h.getDate() + 1, ab = D.pag.abertos;
-    $('inicio').innerHTML = (mg ? `<div class="c"><div class="s">${falta < 0 ? 'Passou da meta de gasto' : 'Ainda posso gastar'}</div><div class="gr ${falta < 0 ? 'neg' : ''}">${R0(Math.abs(falta))}</div>${barra(mg.r, mg.p)}<div class="s" style="margin-top:6px">Gastei ${R0(mg.r)} da meta de ${R0(mg.p)}${mes === D.atual && falta > 0 ? ` · dá ${R0(falta / dias)} por dia` : ''}</div></div>` : '') +
+    const ab = D.pag.abertos;
+    const topo = (n, rot, cor) => { const x = item(g, n); return x ? `<div class="es"><div class="s">${rot}</div><div class="gr ${cor}">${R0(x.r)}</div><div class="s">previsto ${R0(x.p)}</div></div>` : ''; };
+    $('inicio').innerHTML = `<div class="c">${topo('Entrada', 'Entradas', 'pos')}${topo('Saída', 'Saídas', 'neg')}</div>` +
       (ab.length ? `<button class="c it" data-ir="contas" style="border:0;background:#fff;padding:14px"><div><b>${ab.length} conta${ab.length > 1 ? 's' : ''} a pagar</b><div class="s">${ab.slice(0, 3).map(c => esc(c.desc)).join(', ')}</div></div><span>${R0(ab.reduce((s, c) => s + c.valor, 0))} ›</span></button>` : '') +
       (D.pend.length ? `<button class="c it" data-ir="gastos" style="border:0;background:#fff;padding:14px"><div><b>${D.pend.length} compra${D.pend.length > 1 ? 's' : ''} do banco para confirmar</b></div><span>›</span></button>` : '') +
       cartaoInv(g) +
