@@ -141,26 +141,34 @@ document.addEventListener('visibilitychange', () => {
 addEventListener('online', () => { if (K) enviarFila(); });
 
 // ---------- conversa com a planilha ----------
-async function api(fn, args, id) {
+async function pedir(fn, args, id, ini) {
   const ab = new AbortController(), t = setTimeout(() => ab.abort(), 60000); let o;
-  try { const r = await fetch(con.u, { method: 'POST', body: JSON.stringify({ k: con.k, fn, args, id }), signal: ab.signal, credentials: 'omit' }); o = await r.json(); }
+  try { const r = await fetch(con.u, { method: 'POST', body: JSON.stringify({ k: con.k, fn, args, id, ini }), signal: ab.signal, credentials: 'omit' }); o = await r.json(); }
   catch { const e = new Error('Sem conexão com a planilha.'); e.rede = true; throw e; }
   finally { clearTimeout(t); }
   if (!o.ok) { const e = new Error(o.erro || 'Erro na planilha.'); e.cod = o.cod; e.rede = o.cod === 'andando' || o.cod === 'fora'; throw e; }
-  return o.r;
+  return o;
+}
+const api = async (fn, args) => (await pedir(fn, args)).r;
+// Grava e já recebe os números novos na mesma resposta. novo = false: é preciso atualizar em outro pedido.
+async function gravar(fn, args, id, pede = true) {
+  const m = mes, o = await pedir(fn, args, id, pede ? m : undefined);
+  if (!K || !o.ini || m !== mes) return { r: o.r, novo: false };
+  ++vez; buscando = false; falha = ''; receber(o.ini); await guardar('fin_dados', D);
+  return { r: o.r, novo: true };
 }
 let mes = null, aba = 'inicio', aberto = '', busca = '', buscando = false, falha = '', F = null, desfaz = null, tm, verTodas = false;
 function receber(i) {
-  D = { t: Date.now(), atual: i.grupos.atual, g: { ...(D ? D.g : {}), [i.grupos.mes]: i.grupos }, cats: i.cats, tipos: i.tipos, cart: i.cart, fech: i.fech, ultimos: i.ultimos, pag: i.pag, pend: i.pend, fat: i.fat || [] };
+  D = { t: Date.now(), atual: i.grupos.atual, g: { ...(D ? D.g : {}), [i.grupos.mes]: i.grupos, ...(i.outro ? { [i.outro.mes]: i.outro } : {}) }, cats: i.cats, tipos: i.tipos, cart: i.cart, fech: i.fech, ultimos: i.ultimos, pag: i.pag, pend: i.pend, fat: i.fat || [] };
   if (mes === null) mes = D.atual;
 }
 let vez = 0;
 async function atualizar() {
   const v = ++vez, m = mes; buscando = true; falha = ''; estado();
   try {
-    const i = await api('appInicio', []); if (!K || v !== vez) return;
+    const i = await api('appInicio', m === null ? [] : [m]); if (!K || v !== vez) return;
     receber(i);
-    if (m !== null && m !== D.atual) { const g = await api('pgGrupos', [m]); if (!K || v !== vez) return; D.g[m] = g; }
+    if (m !== null && m !== D.atual && !i.outro) { const g = await api('pgGrupos', [m]); if (!K || v !== vez) return; D.g[m] = g; }
     await guardar('fin_dados', D);
   } catch (e) { if (v === vez) falha = e.message; }
   if (v !== vez || !K) return;
@@ -176,12 +184,12 @@ async function irMes(m) {
 let enviando = false;
 async function enfileirar(fn, args, rot, vis) { fila.push({ id: crypto.randomUUID(), fn, args, rot, vis }); await guardar('fin_fila', fila); tela(); enviarFila(); }
 async function enviarFila() {
-  if (enviando || !K) return; enviando = true; let fez = false;
+  if (enviando || !K) return; enviando = true; let velho = false;
   try {
     for (let x; K && (x = fila.find(y => !y.erro));) {
       try {
-        const r = await api(x.fn, x.args, x.id); if (!K) return;
-        fila = fila.filter(y => y !== x); fez = true; await guardar('fin_fila', fila);
+        const { r, novo } = await gravar(x.fn, x.args, x.id, fila.filter(y => !y.erro).length === 1); if (!K) return;
+        fila = fila.filter(y => y !== x); velho = !novo; await guardar('fin_fila', fila);
         const m = typeof r === 'string' ? r : r.msg; notificar('Lançado: ' + x.rot);
         if (x.fn === 'pgConfirmarPendente') D.pend = D.pend.filter(p => !(p.linha == x.args[0].linha && p.texto === x.args[0].texto));
         if (r && r.linha) aviso(m, 'Desfazer', () => agir('pgDesfazerEntrada', [r.linha, r.tipo, r.valor])); else aviso(m.replace(/^(.*?): lançado → /, '$1 lançado: '));
@@ -192,11 +200,11 @@ async function enviarFila() {
       }
     }
   } finally { enviando = false; if (K) tela(); }
-  if (fez) atualizar();
+  if (velho) atualizar();
 }
 async function agir(fn, args, depois) {
   aviso('Gravando…');
-  try { const r = await api(fn, args, crypto.randomUUID()); const m = typeof r === 'string' ? r : (r && r.msg) || 'Gravado.'; aviso(m); if (fn === 'pgPagMarcar' && /lançada como gasto/.test(m)) notificar(m); if (depois) depois(r); atualizar(); return true; }
+  try { const { r, novo } = await gravar(fn, args, crypto.randomUUID()); if (!K) return true; const m = typeof r === 'string' ? r : (r && r.msg) || 'Gravado.'; aviso(m); if (fn === 'pgPagMarcar' && /lançada como gasto/.test(m)) notificar(m); if (depois) depois(r); if (novo) tela(); else atualizar(); return true; }
   catch (e) { aviso(e.rede ? 'Sem resposta. Atualize para conferir se gravou.' : e.message); return false; }
 }
 // Notificação do celular quando um lançamento é gravado (ou recusado). Liga em Saldo > Este celular.
