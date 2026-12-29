@@ -318,29 +318,33 @@ function extrato() {
 const pends = () => D.pend.filter(p => !fila.some(x => x.fn === 'pgConfirmarPendente' && x.args[0].linha == p.linha && x.args[0].texto === p.texto));
 const chaveP = p => p.linha + '|' + p.quando + '|' + p.texto, adiados = new Set();
 const pop = document.body.appendChild(document.createElement('div')); pop.id = 'pop'; pop.setAttribute('role', 'dialog'); pop.setAttribute('aria-label', 'Movimento do banco');
-let P = null;
+let P = null, popHtml = '';
+// Aviso sem valor só interrompe se fala de dinheiro que já se moveu; propaganda do banco fica só no Extrato.
+const ehMov = p => p.valor != null || /efetivad|realizad|aprovad|enviou|recebeu|recebid|pagou/i.test((p.titulo || '') + ' ' + (p.texto || ''));
 const formP = p => ({ pend: p, t: p.tipo === 'pixrec' ? 'e' : 'g', txt: p.valor != null ? br(p.valor) : '', cat: p.cat || '', pag: p.cartao || '', data: p.dataISO || hoje(), desc: p.tipo === 'pixrec' ? '' : p.loja || '' });
 const ultDias = d => Number(d.slice(8)) >= 25 && d < '2027-12';
 function popup() {
-  const l = K && D && aba === 'inicio' && !$('tranca').classList.contains('on') ? pends().filter(p => !adiados.has(chaveP(p))) : [], p = l[0];
-  pop.classList.toggle('on', !!p); if (!p) { P = null; pop.innerHTML = ''; return; }
-  if (!P || P.k !== chaveP(p)) P = { k: chaveP(p), p, cat: p.cat || '', prox: null };
-  P.p = p;
+  const l = K && D && aba === 'inicio' && !$('tranca').classList.contains('on') ? pends().filter(p => ehMov(p) && !adiados.has(chaveP(p))) : [], p = l[0];
+  pop.classList.toggle('on', !!p); $('msg').classList.toggle('alto', !!p); if (!p) { P = null; pop.innerHTML = popHtml = ''; return; }
+  if (!P || P.k !== chaveP(p)) P = { k: chaveP(p), p, cat: p.cat || '', prox: null, cf: false };
+  P.p = p; const sv = p.valor == null;
   const e = p.tipo === 'pixrec', dt = p.dataISO || hoje(), igual = k => k.toLowerCase() === P.cat.toLowerCase();
   let ops = e ? D.tipos.filter(t => !ehRes(t)).map(t => ({ k: t, n: t })) : D.cats.filter(c => !ehInv(c.chave) && !/^fatura /i.test(c.chave)).sort((a, b) => (b.uso || 0) - (a.uso || 0)).map(c => ({ k: c.chave, n: rotulo(c) }));
   if (!e) { const s = ops.find(o => igual(o.k)); ops = ops.slice(0, 6); if (s && !ops.includes(s)) ops.unshift(s); }
-  const pm = e && ultDias(dt) && !/^repos/i.test(P.cat), falta = p.valor == null ? 'Não li o valor. Toque em Mudar.' : !P.cat ? 'Escolha ' + (e ? 'o tipo da entrada.' : 'a categoria.') : pm && P.prox === null ? 'Escolha em que mês conta.' : '';
+  const pm = e && ultDias(dt) && !/^repos/i.test(P.cat), falta = sv ? 'O aviso do banco não traz o valor. Toque em Informar o valor.' : !P.cat ? 'Escolha ' + (e ? 'o tipo da entrada.' : 'a categoria.') : pm && P.prox === null ? 'Escolha em que mês conta.' : '';
   const m = mesDe(pm && P.prox === 1 ? mesSeg(dt) : dt, e ? '' : p.cartao || '');
-  pop.innerHTML = `<div><div class="l"><span class="s">${e ? 'Entrada recebida' : 'Gasto'}${l.length > 1 ? ` · 1 de ${l.length}` : ''}</span><button class="lk" data-x="pdepois">Depois</button></div>
+  const h = `<div><div class="l"><span class="s">${e ? 'Entrada recebida' : 'Gasto'}${l.length > 1 ? ` · 1 de ${l.length}` : ''}</span><button class="lk" data-x="pdepois">Depois</button></div>
   <div class="gr ${e ? 'pos' : ''}">${p.valor != null ? (e ? '+ ' : '') + R(p.valor) : '?'}</div><b>${esc(p.loja || p.titulo || p.app)}</b><div class="s">${esc(p.quando)}${e ? '' : ' · ' + (p.cartao ? esc(cart(p.cartao)) : 'À vista')}</div>
   ${p.ja ? `<div class="inf av" style="margin:10px 0 0">Parece já lançado: ${esc(p.ja)}. Se for o mesmo, descarte.</div>` : ''}
   <div class="rot">${e ? 'Tipo' : 'Com o quê?'}</div><div class="chips">${ops.map(o => `<button data-pk="${esc(o.k)}" class="${igual(o.k) ? 'on' : ''}">${esc(o.n)}</button>`).join('')}${e ? '' : '<button data-x="pmudar">Outra…</button>'}</div>
   ${pm ? `<div class="rot">Conta em</div><div class="chips">${[[0, dt], [1, mesSeg(dt)]].map(x => `<button data-pm="${x[0]}" class="${P.prox === x[0] ? 'on' : ''}">${nomeMes(mesDe(x[1], ''))}</button>`).join('')}</div>` : ''}
   <div class="s" style="margin-top:12px">${falta || `Entra em <b>${nomeMes(m)}</b>.`}</div>
-  <button class="pok" data-x="pok" ${falta ? 'disabled' : ''}>${p.ja ? 'Lançar mesmo assim' : 'Confirmar lançamento'}</button>
-  <div class="ac"><button data-x="pmudar">Mudar</button><button class="pr" data-x="pdesc">Descartar</button></div></div>`;
+  ${sv ? '<button class="pok" data-x="pmudar">Informar o valor</button>' : `<button class="pok" data-x="pok" ${falta ? 'disabled' : ''}>${p.ja ? 'Lançar mesmo assim' : 'Confirmar lançamento'}</button>`}
+  <div class="ac"><button data-x="pmudar">Mudar</button><button class="pr" data-x="pdesc">${P.cf ? 'Toque de novo para descartar' : 'Descartar'}</button></div></div>`;
+  // Só redesenha se algo mudou: redesenhar no meio do toque fazia o toque se perder.
+  if (h !== popHtml) pop.innerHTML = popHtml = h;
 }
-function confirmarP() { const { p, cat, prox } = P; F = { ...formP(p), cat, prox }; P = null; lancar(); }
+function confirmarP() { const { p, cat, prox } = P; F = { ...formP(p), cat, prox }; lancar(); }
 
 // ---------- lançar ----------
 function abrirF(x) { F = { t: 'g', txt: '', cat: '', pag: '', data: hoje(), desc: '', ...x }; verTodas = false; $('folha').classList.add('on'); folha(); if (!F.txt) $('v').focus(); }
@@ -452,6 +456,7 @@ function marcar(l) {
 $('ant').onclick = () => irMes(mes - 1); $('prox').onclick = () => irMes(mes + 1);
 document.addEventListener('click', e => {
   const b = e.target.closest('button'); if (!b || !D || $('tranca').classList.contains('on')) return; const d = b.dataset;
+  if (pop.contains(b) && !P) return popup();
   if (b.id === 'lancar') abrirF();
   else if (b.id === 'sv') lancar();
   else if (d.p || d.ir) { aba = d.p || d.ir; tela(); scrollTo(0, 0); }
@@ -480,12 +485,12 @@ document.addEventListener('click', e => {
   else if (d.x === 'aporte') abrirF({ t: 'i', cat: 'Investimento' });
   else if (d.x === 'resgate') abrirF({ t: 'i', cat: opcoesInv()[1].k });
   else if (d.x === 'pin') telaCriarPin(con, true);
-  else if (d.pk) { P.cat = d.pk; P.prox = null; popup(); }
+  else if (d.pk) { P.cat = d.pk; P.prox = null; P.cf = false; popup(); }
   else if (d.pm) { P.prox = Number(d.pm); popup(); }
   else if (d.x === 'pok') confirmarP();
   else if (d.x === 'pmudar') abrirF({ ...formP(P.p), cat: P.cat, prox: P.prox });
   else if (d.x === 'pdepois') { adiados.add(P.k); popup(); }
-  else if (d.x === 'pdesc') { if (d.cf) { const q = P.p; adiados.add(P.k); popup(); agir('pgDescartarPendente', [q.linha, q.texto]).then(ok => { if (!ok) adiados.delete(chaveP(q)); }); } else { d.cf = 1; b.textContent = 'Confirmar'; } }
+  else if (d.x === 'pdesc') { if (P.cf) { const q = P.p; adiados.add(P.k); popup(); agir('pgDescartarPendente', [q.linha, q.texto]).then(ok => { if (!ok) { adiados.delete(chaveP(q)); popup(); } }); } else { P.cf = true; popup(); } }
   else if (d.x === 'not') trocarNot();
   else if (d.x === 'dig') telaNovaDigital(con, entrar);
   else if (d.x === 'sair') { if (d.cf) { esquecer(); mes = null; telaConectar(); } else { d.cf = 1; b.textContent = fila.length ? 'Há envio pendente. Confirmar?' : 'Confirmar'; } }
