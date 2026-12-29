@@ -60,3 +60,5 @@ select.cx{appearance:auto}
 .pok{display:block;width:100%;min-height:54px;margin-top:10px;border:0;border-radius:14px;background:var(--verde);color:#fff;font-size:18px;font-weight:700}.pok:disabled{background:#a9b2bf}
 
 #msg.alto{bottom:auto;top:calc(10px + env(safe-area-inset-top,0px))}
+.lig{background:var(--verde);border-color:var(--verde)}
+.rl{padding:9px 0;border-bottom:1px solid var(--linha)}.rb{position:relative;height:14px;margin-top:6px;border-radius:4px;overflow:hidden}.rb i,.rb b{position:absolute;left:0;top:0;height:14px;border-radius:4px}.rb i{background:#cfdcea}.rb b{background:var(--az);top:3px;height:8px}.rb b.x{background:var(--verm)}
